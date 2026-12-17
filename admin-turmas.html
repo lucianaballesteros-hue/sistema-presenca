@@ -109,6 +109,7 @@
   border:1px solid var(--borda);color:var(--text-muted);}
 .turma-plats span.on{color:#16a34a;border-color:rgba(22,163,74,.45);}
 .turma-plats span.ruim{color:#d97706;border-color:rgba(217,119,6,.45);}
+.turma-plats span.bloqueia{color:#dc2626;border-color:rgba(220,38,38,.45);}
 </style>
 </head>
 <body>
@@ -440,9 +441,18 @@ function render() {
     c.addEventListener('click', () => abrirDetalhe(Number(c.dataset.detalhe))));
 }
 
+/** Mesma regra de `turmaSemMatriz` (supabase/functions/_shared/turmas.ts). */
+const semMatrizCurricular = (t) => !(t.matrizCurricular || '').trim();
+const AVISO_SEM_MATRIZ =
+  'O Sponte recusa matrícula em turma sem matriz curricular. Preencha a ' +
+  'Matriz Curricular no cadastro da turma no Sponte; em até um minuto o link libera aqui.';
+
 function cardTurma(t) {
   const encerrada = t.situacao.toLowerCase() === 'encerrada';
   const lotada = t.maxAlunos > 0 && t.vagasLivres <= 0;
+  // Sem matriz curricular o Sponte recusa a matrícula — e só no fim do
+  // formulário, com aluno e responsável já criados. Não há link a gerar.
+  const semMatriz = semMatrizCurricular(t);
   const pct = t.maxAlunos > 0 ? Math.min(100, (t.vagasOcupadas / t.maxAlunos) * 100) : 0;
   const cor = pct >= 100 ? 'var(--red-bar)' : pct >= 80 ? 'var(--amber-bar)' : 'var(--green-bar)';
   const nLinks = estado.linksPorTurma[t.turmaId] ?? 0;
@@ -456,6 +466,7 @@ function cardTurma(t) {
       <span class="${m.presencaTurmaId ? 'on' : ''}">Presença</span>
       <span class="${m.leagueClassId ? 'on' : ''}">League</span>
       ${nomeNoPadrao(t.nome) ? '' : '<span class="ruim" title="Fora da convenção de nome: não casa automaticamente com as outras plataformas">nome fora do padrão</span>'}
+      ${semMatriz && !encerrada ? `<span class="bloqueia" title="${AVISO_SEM_MATRIZ}">sem matriz curricular</span>` : ''}
     </div>`;
 
   return `
@@ -482,8 +493,10 @@ function cardTurma(t) {
         <span class="vagas-num">${t.vagasOcupadas}/${t.maxAlunos || '∞'}</span>
       </div>
       ${plats}
-      <button class="btn-chamada" data-gerar="${t.turmaId}" data-nao-abrir="1" ${encerrada ? 'disabled style="opacity:.5;cursor:not-allowed;"' : ''}>
-        ${encerrada ? 'Turma encerrada' : 'Gerar link de cadastro'}
+      <button class="btn-chamada" data-gerar="${t.turmaId}" data-nao-abrir="1"
+        ${encerrada || semMatriz ? 'disabled style="opacity:.5;cursor:not-allowed;"' : ''}
+        ${semMatriz && !encerrada ? `title="${AVISO_SEM_MATRIZ}"` : ''}>
+        ${encerrada ? 'Turma encerrada' : semMatriz ? 'Sem matriz curricular no Sponte' : 'Gerar link de cadastro'}
       </button>
     </div>`;
 }
