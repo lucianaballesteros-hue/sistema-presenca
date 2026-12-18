@@ -938,6 +938,56 @@ export function precisaDeResponsavel(
 }
 
 /**
+ * Idade completa em `hoje` de quem nasceu em `nascimento` (ISO `aaaa-mm-dd`),
+ * ou `null` quando a data falta ou não existe.
+ */
+export function idadeEm(nascimento: string | null | undefined, hoje: Date = new Date()): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(nascimento?.trim() ?? "");
+  if (!m) return null;
+  const [a, mes, dia] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const n = new Date(a, mes - 1, dia);
+  if (n.getFullYear() !== a || n.getMonth() !== mes - 1 || n.getDate() !== dia) return null;
+  let idade = hoje.getFullYear() - a;
+  const dm = hoje.getMonth() - (mes - 1);
+  if (dm < 0 || (dm === 0 && hoje.getDate() < dia)) idade--;
+  return idade;
+}
+
+/** Menor de 18 pela data de nascimento. Sem data válida, não é tratado como menor. */
+export function ehMenorDeIdade(nascimento: string | null | undefined, hoje: Date = new Date()): boolean {
+  const i = idadeEm(nascimento, hoje);
+  return i !== null && i >= 0 && i < 18;
+}
+
+export type ProblemaResponsavel = "responsavel_ausente" | "responsavel_com_cpf_do_aluno";
+
+/**
+ * O que impede o responsável de um aluno **menor** de chegar ao Sponte, ou
+ * `null` quando não há problema (ou o aluno não é menor).
+ *
+ * `precisaDeResponsavel` trata o CPF do responsável igual ao do aluno como
+ * "sem responsável", que é o certo para o adulto. Para o menor, o resultado
+ * é a criança como sacado da cobrança: nenhum responsável criado, o boleto
+ * no nome dela e o nome do pai ou da mãe perdido. Foi o que aconteceu com as
+ * fichas 614 (18/11/2026) e 654 (18/12/2026): na etapa do responsável,
+ * quem preencheu repetiu o CPF do aluno.
+ *
+ * `responsavel_ausente` só vale para o formulário público, que sempre pede o
+ * responsável do menor. O cadastro manual do painel não tem esses campos e
+ * não passa por aqui.
+ */
+export function problemaNoResponsavelDoMenor(
+  d: Pick<DadosMatricula, "cpf" | "dataNascimento" | "responsavelNome" | "responsavelCpf">,
+  hoje: Date = new Date(),
+): ProblemaResponsavel | null {
+  if (!ehMenorDeIdade(d.dataNascimento, hoje)) return null;
+  if (!d.responsavelNome?.trim()) return "responsavel_ausente";
+  const doResp = soDigitos(d.responsavelCpf ?? "");
+  if (doResp && doResp === soDigitos(d.cpf ?? "")) return "responsavel_com_cpf_do_aluno";
+  return null;
+}
+
+/**
  * A data de nascimento que vai no cadastro do responsável.
  *
  * Havendo responsável, é a **dele** — nunca a do aluno. Até 13/11/2026 ia a
@@ -1615,6 +1665,19 @@ export async function executarMatricula(
   };
 
   try {
+    // 0. Menor com o CPF do próprio aluno no lugar do responsável: seguir
+    // deixaria a criança como sacado, sem responsável no ERP, e o Sponte não
+    // desfaz. Para antes de escrever qualquer coisa. Ficha que já passou do
+    // passo do responsável não é barrada: o que estava feito continua.
+    const passouDoResponsavel = p.ultimoPasso !== null &&
+      PASSOS.indexOf(p.ultimoPasso) >= PASSOS.indexOf("criar_responsavel");
+    if (!passouDoResponsavel &&
+        problemaNoResponsavelDoMenor(dados) === "responsavel_com_cpf_do_aluno") {
+      throw new Error(
+        "o CPF do responsável é o mesmo do aluno, que é menor de idade: " +
+        "peça o CPF do responsável e corrija a ficha antes de matricular");
+    }
+
     // 1. CPF já existe? (leitura — roda mesmo em simulação)
     if (p.sponteAlunoId === null) {
       const achados = await verificarCpf(cred, dados.cpf, opc);

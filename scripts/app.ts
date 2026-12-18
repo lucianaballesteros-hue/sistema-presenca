@@ -32,7 +32,8 @@ import {
   parcelasPermitidas,
 } from "../supabase/functions/_shared/pagamento.ts";
 import {
-  pagamentoConfirmado, precisaDeResponsavel, type ProgressoMatricula,
+  pagamentoConfirmado, precisaDeResponsavel, problemaNoResponsavelDoMenor,
+  type ProgressoMatricula,
 } from "../supabase/functions/_shared/matricula.ts";
 import {
   avaliarAlerta, type EstadoCobranca, resumirCriterios, verificarCobranca,
@@ -1524,6 +1525,16 @@ export async function tratar(
     if (rota.startsWith("/api/cadastro/") && req.method === "POST") {
       const token = decodeURIComponent(rota.split("/")[3] ?? "");
       const { rascunhoId, ...dados } = await lerCorpo(req);
+      // O formulário já barra, mas ele roda no navegador. Recusado aqui, o
+      // uso do link não é consumido e a ficha não chega ao Sponte com a
+      // criança como sacado (fichas 614 e 654).
+      const problema = problemaNoResponsavelDoMenor({
+        cpf: String(dados.cpf ?? ""),
+        dataNascimento: dados.dataNascimento ? String(dados.dataNascimento) : null,
+        responsavelNome: dados.responsavelNome ? String(dados.responsavelNome) : null,
+        responsavelCpf: dados.responsavelCpf ? String(dados.responsavelCpf) : null,
+      });
+      if (problema) return json({ ok: false, motivo: problema });
       const ip = ipDoPedido(req);
       return json(await repo.receberCadastro(
         token, rascunhoId ? Number(rascunhoId) : null, dados, ip));

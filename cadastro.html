@@ -1023,6 +1023,12 @@ function marcarErro(id, temErro) {
   if (e) e.classList.toggle('visivel', temErro);
 }
 
+/** O CPF digitado para o responsável é o do próprio aluno? */
+const respRepeteCpfDoAluno = () => {
+  const r = digitos(form.respCpf);
+  return r !== '' && r === digitos(form.cpf);
+};
+
 /** Valida a etapa e devolve o id do primeiro campo inválido, ou null. */
 function validarEtapa(etapa) {
   const idade = idadeDoAluno();
@@ -1045,7 +1051,9 @@ function validarEtapa(etapa) {
     },
     responsavel: {
       respNome: !nomeValido(form.respNome),
-      respCpf: !cpfValido(form.respCpf),
+      // Repetir o CPF do aluno deixava a criança como sacado no Sponte,
+      // sem responsável (fichas 614 e 654).
+      respCpf: !cpfValido(form.respCpf) || respRepeteCpfDoAluno(),
       // O Sponte aceita um responsável menor, mas a assinatura do contrato
       // não: ela recusa o envio dizendo que o responsável é menor de idade.
       respNascimento: !((i) => i !== null && i >= 18 && i <= 120)(idadeEm(form.respNascimento)),
@@ -1054,6 +1062,13 @@ function validarEtapa(etapa) {
       respEmail: !emailValido(form.respEmail),
     },
   }[etapa] ?? {};
+
+  if (etapa === 'responsavel') {
+    const e = $('e-respCpf');
+    if (e) e.textContent = respRepeteCpfDoAluno()
+      ? 'Este é o CPF do aluno. Informe o CPF do responsável.'
+      : 'CPF inválido.';
+  }
 
   let primeiro = null;
   for (const [id, erro] of Object.entries(checagens)) {
@@ -1302,6 +1317,24 @@ async function enviar() {
     });
     const d = await r.json();
 
+    // O servidor recusa o responsável que o formulário deveria ter barrado:
+    // volta à etapa dele com o erro marcado, em vez da tela genérica. O
+    // erro vem do motivo do servidor, não de validarEtapa: se chegou aqui,
+    // o navegador achou que estava tudo certo e não marcaria nada.
+    if (!d.ok && (d.motivo === 'responsavel_com_cpf_do_aluno' || d.motivo === 'responsavel_ausente')) {
+      // irPara, e não mostrar: mostrar desenha a tela antes de mudar a
+      // etapa, e a barra de progresso ficaria em "Revisão".
+      const i = etapasAtivas().findIndex((e) => e.id === 'responsavel');
+      if (i >= 0) irPara(i); else mostrar('responsavel');
+      const errado = d.motivo === 'responsavel_ausente' ? 'respNome' : 'respCpf';
+      const aviso = $(`e-${errado}`);
+      if (aviso && errado === 'respCpf') {
+        aviso.textContent = 'Este é o CPF do aluno. Informe o CPF do responsável.';
+      }
+      marcarErro(errado, true);
+      $(errado)?.focus();
+      return;
+    }
     if (!d.ok) { mostrar(d.motivo === 'link_indisponivel' ? 'expirado' : 'erro'); return; }
     if (d.turmaNome) TURMA.nome = d.turmaNome;
     if (d.duplicado) { mostrar('jaCadastrado'); return; }
