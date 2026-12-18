@@ -1318,11 +1318,21 @@ async function enviar() {
     const d = await r.json();
 
     // O servidor recusa o responsável que o formulário deveria ter barrado:
-    // volta à etapa dele com o erro marcado, em vez da tela genérica.
+    // volta à etapa dele com o erro marcado, em vez da tela genérica. O
+    // erro vem do motivo do servidor, não de validarEtapa: se chegou aqui,
+    // o navegador achou que estava tudo certo e não marcaria nada.
     if (!d.ok && (d.motivo === 'responsavel_com_cpf_do_aluno' || d.motivo === 'responsavel_ausente')) {
-      mostrar('responsavel');
-      const invalido = validarEtapa('responsavel');
-      if (invalido) $(invalido)?.focus();
+      // irPara, e não mostrar: mostrar desenha a tela antes de mudar a
+      // etapa, e a barra de progresso ficaria em "Revisão".
+      const i = etapasAtivas().findIndex((e) => e.id === 'responsavel');
+      if (i >= 0) irPara(i); else mostrar('responsavel');
+      const errado = d.motivo === 'responsavel_ausente' ? 'respNome' : 'respCpf';
+      const aviso = $(`e-${errado}`);
+      if (aviso && errado === 'respCpf') {
+        aviso.textContent = 'Este é o CPF do aluno. Informe o CPF do responsável.';
+      }
+      marcarErro(errado, true);
+      $(errado)?.focus();
       return;
     }
     if (!d.ok) { mostrar(d.motivo === 'link_indisponivel' ? 'expirado' : 'erro'); return; }
