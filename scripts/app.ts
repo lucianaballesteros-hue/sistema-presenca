@@ -20,7 +20,8 @@ import {
   SponteError,
 } from "../supabase/functions/_shared/soap.ts";
 import {
-  anoDaTurma, dataBrParaIso, filtrarMatriculaveis, getTurmas, turmaEncerrada,
+  anoDaTurma, avisoTurmaSemMatriz, dataBrParaIso, filtrarMatriculaveis, getTurmas,
+  turmaEncerrada, turmaSemMatriz,
 } from "../supabase/functions/_shared/turmas.ts";
 import {
   aplicarBolsa, type Bolsa, getBolsas, getPlanosCurso,
@@ -728,6 +729,12 @@ async function cadastrarManual(
 
   const turma = (await turmasComCache()).find((t) => t.turmaId === turmaId);
   if (!turma) return { ok: false, motivo: "turma_nao_encontrada" };
+
+  // Antes de qualquer escrita: o checkout cria aluno e responsável no
+  // Sponte e só então tenta a matrícula — que, sem matriz, é recusada.
+  if (turmaSemMatriz(turma)) {
+    return { ok: false, motivo: "turma_sem_matriz", mensagem: avisoTurmaSemMatriz(turma.nome) };
+  }
 
   // Mesma regra do formulário público: o mesmo CPF não entra duas vezes na
   // mesma turma. Em turma diferente pode — são duas matrículas de verdade.
@@ -1455,6 +1462,16 @@ export async function tratar(
     if (rota === "/api/links" && req.method === "POST") {
       const c = await lerCorpo(req);
       const cursoId = Number(c.cursoId);
+
+      // Link para turma sem matriz é link que falha no fim do formulário,
+      // depois de criar aluno e responsável no Sponte. Foi assim com a turma
+      // 222 em 16/12/2026: a aluna preencheu duas vezes, por dois links.
+      // Turma fora do cache não é barrada aqui — a regra é só sobre matriz.
+      const daTurma = (await turmasComCache()).find((t) => t.turmaId === Number(c.turmaId));
+      if (daTurma && turmaSemMatriz(daTurma)) {
+        return json({ erro: avisoTurmaSemMatriz(daTurma.nome) }, 400);
+      }
+
       const planos = cursoId > 0 ? await planosComCache(cursoId) : [];
       const bolsas = await bolsasComCache();
 

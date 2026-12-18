@@ -309,3 +309,27 @@ export function filtrarMatriculaveis(
     return true;
   });
 }
+
+/**
+ * A turma está sem matriz curricular no Sponte?
+ *
+ * Sem ela o `InsertMatricula` recusa com "40 - Curso não possui matriz
+ * curricular". A mensagem fala do curso, mas a falta é da **turma**: em
+ * 16/12/2026 o curso 16 (Master) tinha matriz, a turma 210 dele matriculava
+ * normalmente, e só a 222 — criada sem matriz — recusava. Antes, em
+ * 23/10/2026, o mesmo erro já tinha acontecido com o curso 21.
+ *
+ * Quando a recusa chega, o aluno e o responsável já foram criados no ERP,
+ * que não apaga nada pela API. Por isso a turma é barrada antes do link
+ * existir, e não descoberta pelo aluno no fim do formulário.
+ */
+export function turmaSemMatriz(t: { matrizCurricular?: string | null }): boolean {
+  return !(t.matrizCurricular ?? "").trim();
+}
+
+/** O que dizer a quem tentou usar uma turma sem matriz, e como resolver. */
+export function avisoTurmaSemMatriz(nomeTurma: string): string {
+  return `A turma "${nomeTurma}" está sem matriz curricular no Sponte, e o ` +
+    `Sponte recusa qualquer matrícula nela. Abra a turma no Sponte, preencha ` +
+    `a Matriz Curricular e tente de novo daqui a um minuto.`;
+}

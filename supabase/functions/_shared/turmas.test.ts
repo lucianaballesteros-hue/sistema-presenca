@@ -13,11 +13,13 @@ import assert from "node:assert/strict";
 
 import {
   anoDaTurma,
+  avisoTurmaSemMatriz,
   dataBrParaIso,
   filtrarMatriculaveis,
   montarFiltroTurmas,
   parsearTurmas,
   turmaEncerrada,
+  turmaSemMatriz,
   type TurmaSponte,
   CHAVES_FILTRO_TURMA,
 } from "./turmas.ts";
@@ -384,4 +386,36 @@ test("anoDaTurma: sem data de início, vale o ano letivo", () => {
   assert.equal(anoDaTurma({ anoLetivo: 2026, dataInicio: null }), 2026);
   assert.equal(anoDaTurma({ anoLetivo: 2026 }), 2026);
   assert.equal(anoDaTurma({ anoLetivo: 2026, dataInicio: "" }), 2026);
+});
+
+/* ------------------------------------------------------------------ *
+ * Turma sem matriz curricular não aceita matrícula
+ *
+ * O Sponte recusa com "40 - Curso não possui matriz curricular" — e só
+ * depois de o aluno e o responsável já terem sido criados.
+ * ------------------------------------------------------------------ */
+
+test("turmaSemMatriz reconhece matriz vazia, só espaços ou ausente", () => {
+  assert.equal(turmaSemMatriz({ matrizCurricular: "" }), true);
+  assert.equal(turmaSemMatriz({ matrizCurricular: "   " }), true);
+  assert.equal(turmaSemMatriz({ matrizCurricular: null }), true);
+  assert.equal(turmaSemMatriz({}), true);
+});
+
+test("turmaSemMatriz aceita turma com matriz preenchida", () => {
+  assert.equal(
+    turmaSemMatriz({ matrizCurricular: "Matriz Do Curso Financial Master" }), false);
+});
+
+test("turma lida do XML com <MatrizCurricular /> fica sem matriz", () => {
+  const xml = TURMA_REAL.replace(
+    /<MatrizCurricular>[^<]*<\/MatrizCurricular>/, "<MatrizCurricular />");
+  const [t] = parsearTurmas(xml);
+  assert.equal(turmaSemMatriz(t), true);
+});
+
+test("avisoTurmaSemMatriz nomeia a turma e diz onde corrigir", () => {
+  const m = avisoTurmaSemMatriz("MAST Quarta 18:30 FE 1/27");
+  assert.match(m, /MAST Quarta 18:30 FE 1\/27/);
+  assert.match(m, /Matriz Curricular/);
 });

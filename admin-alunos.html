@@ -991,8 +991,11 @@ async function abrirNovo() {
     } catch { novo.turmas = []; }
   }
   $('n-turma').innerHTML = novo.turmas.length
-    ? '<option value="">Escolha a turma…</option>' + novo.turmas.map((t) =>
-        `<option value="${t.turmaId}">${escapar(t.nome)} — ${escapar(t.curso || '')} (${t.vagasLivres} vagas)</option>`).join('')
+    // Turma sem matriz curricular aparece, mas não se escolhe: o Sponte
+    // recusa a matrícula nela, depois de já ter criado o aluno.
+    ? '<option value="">Escolha a turma…</option>' + novo.turmas.map((t) => (t.matrizCurricular || '').trim()
+        ? `<option value="${t.turmaId}">${escapar(t.nome)} — ${escapar(t.curso || '')} (${t.vagasLivres} vagas)</option>`
+        : `<option value="${t.turmaId}" disabled>${escapar(t.nome)} — sem matriz curricular no Sponte</option>`).join('')
     : '<option value="">Não consegui carregar as turmas</option>';
   $('n-plano').innerHTML = '<option value="">Escolha a turma primeiro</option>';
   $('n-parcelas').innerHTML = '<option value="">—</option>';
@@ -1085,7 +1088,7 @@ async function salvarNovo() {
       aviso.className = 'n-aviso erro';
       aviso.textContent = d.motivo === 'duplicado'
         ? `Já existe cadastro deste CPF nesta turma: ${d.nome} (ficha ${d.cadastroId}).`
-        : `Não deu para cadastrar: ${d.motivo || 'erro'}`;
+        : d.mensagem || `Não deu para cadastrar: ${d.motivo || 'erro'}`;
       return;
     }
 
