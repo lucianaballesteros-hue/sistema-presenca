@@ -14,11 +14,14 @@ import assert from "node:assert/strict";
 import {
   contatoNoSponte,
   type DadosMatricula,
+  ehMenorDeIdade,
   executarMatricula,
+  idadeEm,
   nascimentoDoResponsavel,
   pagamentoConfirmado,
   PASSOS,
   precisaDeResponsavel,
+  problemaNoResponsavelDoMenor,
   progressoVazio,
   promoverMatricula,
   ROTULO_PASSO,
@@ -141,6 +144,86 @@ test("menor com responsável de outro CPF continua com responsável", () => {
   assert.equal(precisaDeResponsavel({
     ...DADOS, responsavelNome: "Joana Souza", responsavelCpf: "111.444.777-35",
   }), true);
+});
+
+/* ------------------------------------------------------------------ *
+ * Menor com o CPF do aluno no lugar do responsável (fichas 614 e 654)
+ * ------------------------------------------------------------------ */
+
+const HOJE_MENOR = new Date(2026, 11, 18);
+
+/** A ficha 654 como chegou: o CPF do responsável é o do aluno. */
+const MENOR_CPF_REPETIDO: DadosMatricula = {
+  ...DADOS,
+  nome: "Gabriel Teste", dataNascimento: "2013-08-17",
+  responsavelNome: "Henrique Teste", responsavelCpf: "529.982.247-25",
+  responsavelDataNascimento: "1973-06-20",
+};
+
+test("idadeEm conta o aniversário que ainda não chegou", () => {
+  assert.equal(idadeEm("2008-12-18", HOJE_MENOR), 18, "faz 18 hoje");
+  assert.equal(idadeEm("2008-12-19", HOJE_MENOR), 17, "faz 18 amanhã");
+  assert.equal(idadeEm("2013-08-17", HOJE_MENOR), 13);
+});
+
+test("idadeEm devolve null para data ausente ou inexistente", () => {
+  for (const v of [null, undefined, "", "17/08/2013", "2013-02-30"]) {
+    assert.equal(idadeEm(v, HOJE_MENOR), null, String(v));
+  }
+});
+
+test("ehMenorDeIdade: 18 completos já não é menor; sem data, também não", () => {
+  assert.equal(ehMenorDeIdade("2008-12-19", HOJE_MENOR), true);
+  assert.equal(ehMenorDeIdade("2008-12-18", HOJE_MENOR), false);
+  assert.equal(ehMenorDeIdade(null, HOJE_MENOR), false);
+});
+
+test("menor com o CPF do aluno no responsável é apontado", () => {
+  assert.equal(problemaNoResponsavelDoMenor(MENOR_CPF_REPETIDO, HOJE_MENOR),
+    "responsavel_com_cpf_do_aluno");
+  // Com e sem máscara é o mesmo CPF.
+  assert.equal(problemaNoResponsavelDoMenor(
+    { ...MENOR_CPF_REPETIDO, responsavelCpf: "52998224725" }, HOJE_MENOR),
+    "responsavel_com_cpf_do_aluno");
+});
+
+test("menor sem responsável é apontado; com responsável de outro CPF, não", () => {
+  assert.equal(problemaNoResponsavelDoMenor(
+    { ...MENOR_CPF_REPETIDO, responsavelNome: " " }, HOJE_MENOR), "responsavel_ausente");
+  assert.equal(problemaNoResponsavelDoMenor(
+    { ...MENOR_CPF_REPETIDO, responsavelCpf: "111.444.777-35" }, HOJE_MENOR), null);
+});
+
+test("adulto com o próprio CPF no responsável continua aceito", () => {
+  // A regra de 11/11/2026: o adulto não ganha um segundo cadastro.
+  assert.equal(problemaNoResponsavelDoMenor(
+    { ...MENOR_CPF_REPETIDO, dataNascimento: "1995-05-20" }, HOJE_MENOR), null);
+  assert.equal(problemaNoResponsavelDoMenor(
+    { ...DADOS, dataNascimento: "1995-05-20" }, HOJE_MENOR), null);
+});
+
+test("menor com o CPF do aluno no responsável: nada é escrito no Sponte", async () => {
+  const { fetchImpl, chamadas } = fetchFalso({ GetAlunos4: CPF_LIVRE });
+  const p = await executarMatricula(CRED, MENOR_CPF_REPETIDO, progressoVazio(),
+    { fetchImpl, simular: false });
+
+  assert.deepEqual(chamadas, [], "nem a leitura do CPF chega a rodar");
+  assert.equal(p.sponteAlunoId, null);
+  assert.equal(p.contratoId, null);
+  assert.match(p.erro ?? "", /CPF do responsável é o mesmo do aluno/);
+});
+
+test("ficha que já passou do responsável não é barrada na retomada", async () => {
+  // A 654 tem matrícula e cobrança: reabrir o checkout não pode virar erro.
+  const feita = {
+    ...progressoVazio(),
+    sponteAlunoId: 1163, contratoId: 1297, ultimoPasso: "criar_matricula" as const,
+  };
+  const { fetchImpl } = fetchFalso({ GetAlunos4: CPF_LIVRE });
+  const p = await executarMatricula(CRED, MENOR_CPF_REPETIDO, feita, { fetchImpl });
+
+  assert.equal(p.erro, null);
+  assert.ok(p.linkPagamento);
 });
 
 test("aluno maior: nenhuma chamada de responsável chega ao Sponte", async () => {
